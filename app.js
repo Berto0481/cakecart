@@ -134,8 +134,10 @@ function pricing(r, k = 1){
 }
 // Sizes you offer (Business → Pricing). Each cake's own size is always offered; extra sizes only once you turn them on.
 const ROUND_SIZES = ['6"', '8"', '9"', '10"', '12"'], PAN_SIZES = ["8×8", "9×9", "9×13"];
-const sizeOn = label => !!((db.sizesOn || {})[label]);
-function sizeOptions(r){ return allSizeOptions(r).filter(o => o.base || sizeOn(o.label)); }
+// sizes are turned on per kind of cake ("Brownies|9×13"), so a pan for brownies doesn't switch on tiramisu
+const sizeCat = r => (r && r.cat) || "Other";
+const sizeOn = (r, label) => !!((db.sizesOn || {})[sizeCat(r) + "|" + label]);
+function sizeOptions(r){ return allSizeOptions(r).filter(o => o.base || sizeOn(r, o.label)); }
 // Every size a cake could be made in, worked out from the size the recipe is written for
 function allSizeOptions(r){
   if (!r || r.sub) return [];
@@ -1029,6 +1031,10 @@ function migrateDb(){
   // one-time fixes to the built-in recipes on phones that already have them
   db.fixes = db.fixes || {};
   if (!db.fixes.sell) { const mn = store.get("menu", {}); for (const [id, v] of Object.entries(mn.price || {})) if (db.recipes[id] && !(num(db.recipes[id].sell) > 0) && num(v) > 0) db.recipes[id].sell = num(v); if (mn.price) { delete mn.price; store.set("menu", mn); } db.fixes.sell = true; saveDb(); }
+  if (!db.fixes.sizeCat) { const old = db.sizesOn || {}, nu = {};
+    for (const [k, v] of Object.entries(old)) { if (!v) continue; if (k.includes("|")) { nu[k] = true; continue; }
+      for (const id of cakeIds()) { const r = db.recipes[id]; if (allSizeOptions(r).some(o => o.label === k && !o.base)) nu[sizeCat(r) + "|" + k] = true; } }
+    db.sizesOn = nu; db.fixes.sizeCat = true; saveDb(); }
   if (!db.fixes.water) { if (!db.ingredients.Water) db.ingredients.Water = clone(DEFAULTS.ingredients.Water); addWaterLines(db.recipes); db.fixes.water = true; saveDb(); }
   for (const o of db.orders) if (!o.customerId || !CUSTOMERS()[o.customerId]) { const id = findOrMakeCustomer(o.customer); if (id) o.customerId = id; else delete o.customerId; }
 }
@@ -1706,8 +1712,15 @@ async function shareImages(list, title, saveOnly){
 // ---------- PRICING EXTRAS: hourly rate, delivery fee, add-ons ----------
 function openPricingSettings(){
   const biz = BIZ(); let list = clone(ADDONS()); const sizes = {...(db.sizesOn || {})};
-  // the sizes each cake is written for are always on, so show them as on
-  for (const id of cakeIds()) { const b = baseSize(db.recipes[id]); if (b) sizes[b] = sizes[b] || "base"; }
+  // one row per kind of cake, with the sizes those cakes can be made in; each cake's own size is always on
+  const groups = [];
+  for (const c of [...CATS, ...new Set(cakeIds().map(id => sizeCat(db.recipes[id])))]) {
+    if (groups.some(g => g.cat === c)) continue;
+    const rs = cakeIds().map(id => db.recipes[id]).filter(r => sizeCat(r) === c), labels = [];
+    for (const r of rs) for (const o of allSizeOptions(r)) { if (!labels.includes(o.label)) labels.push(o.label); if (o.base) sizes[c + "|" + o.label] = "base"; }
+    const order = [...ROUND_SIZES, ...PAN_SIZES]; labels.sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
+    if (labels.length) groups.push({cat: c, labels});
+  }
   const rows = () => list.length ? list.map((a, i) => `<div class="addrow" data-i="${i}"><input class="ad_name" value="${esc(a.name)}" placeholder="e.g. Writing on the cake" aria-label="Add-on name">
       <div class="inl"><em>$</em><input class="num ad_price" inputmode="decimal" value="${num(a.price) ? r2(num(a.price)) : ""}" placeholder="0" aria-label="Price"></div>
       <button class="icon odel" aria-label="Remove add-on"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`).join("")
@@ -1719,9 +1732,8 @@ function openPricingSettings(){
     <div class="group"><h4>Delivery</h4>
       <label class="field"><span>Usual delivery fee</span><div class="inl depinl"><em>$</em><input class="num" id="pr_fee" inputmode="decimal" value="${num(biz.deliveryFee) ? r2(num(biz.deliveryFee)) : ""}" placeholder="0"></div></label>
       <p class="small" style="margin:0">Filled in when you choose Delivery on an order; you can change it per order.</p></div>
-    <div class="group"><h4>Sizes you offer</h4><p class="small" style="margin:0 0 10px">Each cake’s own size is always offered. Turn on other sizes when you have the pans; prices scale from <b>Your price</b>.</p>
-      <div class="field"><span>Round pans (cheesecakes)</span><div class="chips sizechips">${ROUND_SIZES.map(l => `<button type="button" class="chip ${sizes[l] ? "on" : ""}" data-szon="${esc(l)}">${esc(l)}</button>`).join("")}</div></div>
-      <div class="field" style="margin:0"><span>Square pans (brownies, tiramisu)</span><div class="chips sizechips">${PAN_SIZES.map(l => `<button type="button" class="chip ${sizes[l] ? "on" : ""}" data-szon="${esc(l)}">${esc(l)}</button>`).join("")}</div></div></div>
+    <div class="group"><h4>Sizes you offer</h4><p class="small" style="margin:0 0 10px">Your usual size for each kind (marked ★) is always offered. Turn on other sizes when you have the pans; prices scale from <b>Your price</b>.</p>
+      ${groups.map((g, gi) => `<div class="field"${gi === groups.length - 1 ? ' style="margin:0"' : ""}><span>${esc(g.cat)}</span><div class="chips sizechips">${g.labels.map(l => { const k = g.cat + "|" + l; return `<button type="button" class="chip ${sizes[k] ? "on" : ""} ${sizes[k] === "base" ? "basesz" : ""}" data-szon="${esc(k)}">${esc(l)}</button>`; }).join("")}</div></div>`).join("")}</div>
     <div class="group"><h4>Add-ons</h4><p class="small" style="margin:0 0 10px">Extras you charge for, picked per cake on an order (and on the order form).</p>
       <div id="pr_list">${rows()}</div>
       <button class="addline" id="pr_add"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add an add-on</button></div>
@@ -1731,8 +1743,8 @@ function openPricingSettings(){
       b.querySelectorAll(".addrow .odel").forEach(x => x.onclick = () => { grab(); const i = +x.closest(".addrow").dataset.i, gone = list.splice(i, 1)[0]; paint();
         toast(`Removed “${gone.name || "add-on"}”`, "Undo", () => { grab(); list.splice(i, 0, gone); paint(); }); }); };
     paint();
-    b.querySelectorAll("[data-szon]").forEach(c => c.onclick = () => { const l = c.dataset.szon;
-      if (sizes[l] === "base") { toast(`Some of your cakes are made in ${l}, so it’s always offered`); return; }
+    b.querySelectorAll("[data-szon]").forEach(c => c.onclick = () => { const l = c.dataset.szon, [cat, sz] = l.split("|");
+      if (sizes[l] === "base") { toast(`${sz} is your usual ${cat.toLowerCase()} size, so it’s always offered`); return; }
       sizes[l] = !sizes[l]; c.classList.toggle("on", !!sizes[l]); });
     b.querySelector("#pr_add").onclick = () => { grab(); list.push({id: newId("a"), name: "", price: 0}); paint(); const ins = b.querySelectorAll(".ad_name"); ins[ins.length - 1].focus(); };
     b.querySelector("#pr_save").onclick = () => { grab();

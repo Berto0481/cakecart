@@ -511,3 +511,5 @@ textarea{font:inherit}
 
 .sizechips{flex-wrap:wrap;overflow:visible}
 .sizechips .chip{min-width:64px}
+
+.sizechips .chip.basesz::before{content:"★ ";font-size:.8em}
