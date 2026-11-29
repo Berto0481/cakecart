@@ -1776,8 +1776,21 @@ function formLink(){
   // the form must open on its own, so only use this site's address when it's your GitHub site (or a local test server)
   const ownSite = !IS_APP && /(^|\.)github\.io$|^localhost$|^127\.0\.0\.1$/.test(location.hostname);
   const home = ownSite ? new URL("order.html", location.href).href : FORM_HOME;
-  return {url: `${home}#d=${b64e(JSON.stringify(data))}`, n: cakes.length};
+  return {url: `${home}#d=${b64e(JSON.stringify(data))}`, n: cakes.length, data};
 }
+// Your short link (e.g. …/cakecart/berto/) reads a copy of your form saved on your site.
+// Use it only while that copy matches what the app would share now; otherwise share the full link.
+let shortForm = {slug: "", state: "", url: ""};
+async function checkShortForm(){
+  const slug = shopSlug(); if (!slug) return shortForm = {slug, state: "none", url: ""};
+  try {
+    const r = await fetch(new URL(`shops/${slug}/form.json`, FORM_HOME).href, {cache: "no-cache"});
+    if (!r.ok) return shortForm = {slug, state: "none", url: ""};
+    const pub = await r.json(), url = pub.u; delete pub.u;
+    return shortForm = {slug, url: url || "", state: url && JSON.stringify(pub) === JSON.stringify(formLink().data) ? "same" : "old"};
+  } catch(e) { return shortForm = {slug, state: "none", url: ""}; }
+}
+const shareLink = () => shortForm.state === "same" && shortForm.slug === shopSlug() ? shortForm.url : formLink().url;
 function openOrderForm(){
   const f = FORM(), biz = BIZ();
   const body = () => { const {url, n} = formLink();
@@ -1790,15 +1803,21 @@ function openOrderForm(){
     ${MENU().samples ? `<div class="mnwarn"><b>Testing only.</b> The form will show the app’s sample photos (from Sugar Spun Run and Tastes Better From Scratch) for cakes without your own photo. Turn off “Use sample photos for testing” in the Price menu before sharing it with customers.</div>` : ""}
     ${telDigits(biz.whatsapp || "") ? `<button class="primary" id="of_share"><svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>Share the link</button>
     <div class="btnrow"><button class="ghostbtn" id="of_copy">Copy link</button><button class="ghostbtn" id="of_open">Try it yourself</button></div>
-    <p class="small">Change a price, cake or setting? Share the link again; old links keep the old prices.</p>` : `<p class="warn">Add your WhatsApp number above to make the link.</p>`}`; };
-  openSheet("Order form", body(), (b, close, el) => mount(b, close, el), {tall:true});
+    ${shortForm.state === "same" ? `<p class="small">Sharing your short link: <b>${esc(shortForm.url.replace(/^https?:\/\//, ""))}</b></p>`
+      : shortForm.state === "old" ? `<div class="mnwarn">Your short link (<b>${esc(shortForm.url.replace(/^https?:\/\//, ""))}</b>) still has your old prices or settings, so this shares the full link for now. Ask Claude to update your short link.</div>`
+      : `<p class="small">Change a price, cake or setting? Share the link again; old links keep the old prices.</p>`}` : `<p class="warn">Add your WhatsApp number above to make the link.</p>`}`; };
+  let sheetEl = null;
+  openSheet("Order form", body(), (b, close, el) => { sheetEl = el; mount(b, close, el); }, {tall:true});
+  // check the short link, then redraw with it (or with the reason it can't be used)
+  const recheck = () => checkShortForm().then(() => { if (sheetEl && sheetEl.isConnected) replaceSheetBody(sheetEl, body(), nb => mount(nb, null, sheetEl)); });
+  recheck();
   function mount(b, close, el){
-    const re = () => replaceSheetBody(el, body(), nb => mount(nb, close, el));
+    const re = () => { replaceSheetBody(el, body(), nb => mount(nb, close, el)); recheck(); };
     b.querySelector("#of_wa").onchange = e => { biz.whatsapp = e.target.value.trim(); saveDb(); re(); };
     b.querySelector("#of_days").onchange = e => { f.days = Math.max(0, Math.round(num(e.target.value))); store.set("form", f); re(); };
     b.querySelector("#of_del").onclick = () => { f.delivery = !f.delivery; store.set("form", f); re(); };
     hookLang(b, re);
-    const link = () => formLink().url;
+    const link = () => shareLink();
     const sh = b.querySelector("#of_share"); if (sh) sh.onclick = async () => {
       const text = rlang() === "es" ? `Ordena tus bizcochos de ${biz.name || "CakeCart"} aquí:` : `Order from ${biz.name || "CakeCart"} here:`;
       try { if (IS_APP) await Native.shareText(text, link()); else if (navigator.share) await navigator.share({title: biz.name || "Order", text, url: link()}); else { await navigator.clipboard.writeText(link()); toast("Link copied"); } }

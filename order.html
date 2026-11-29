@@ -6,6 +6,8 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#FBF5EB">
 <title>Order</title>
+<meta property="og:title" content="Order here">
+<meta property="og:description" content="Pick your cakes and send your order on WhatsApp.">
 <style>
 @font-face{font-family:Nunito;src:url(fonts/nunito-latin-400-normal.woff2) format("woff2");font-weight:400;font-display:swap}
 @font-face{font-family:Nunito;src:url(fonts/nunito-latin-600-normal.woff2) format("woff2");font-weight:600;font-display:swap}
@@ -117,7 +119,7 @@ try { const h = new URLSearchParams(location.hash.slice(1)).get("d"); D = JSON.p
 let L = (D && D.l === "es") ? "es" : "en";
 const bag = [];   // each line: {id, s (size index), a: [add-on ids], q}
 let method = "", st = {name:"", phone:"", date:"", addr:"", notes:""};
-const shop = D && D.s ? `shops/${D.s}/` : "";
+let shop = D && D.s ? `shops/${D.s}/` : "";
 const cakeOf = id => D.c.find(c => c[0] === id);
 const sizes = c => Array.isArray(c[3]) ? c[3] : [["", c[3], 1]];
 const baseIdx = c => Math.max(0, sizes(c).findIndex(x => x[2]));
@@ -234,7 +236,14 @@ function send(){
   location.href = `https://wa.me/${String(D.w).replace(/\D/g, "")}?text=${encodeURIComponent(msg)}`;
 }
 document.addEventListener("keydown", e => { if (e.key === "Escape") document.getElementById("layer").innerHTML = ""; });
-if (D) render(); else document.getElementById("app").innerHTML = `<p class="bad">${esc(W[L].bad)}</p>`;
+const showBad = () => { document.getElementById("app").innerHTML = `<p class="bad">${esc(W[L].bad)}</p>`; };
+// Short links (…/berto/) open order.html?s=<shop>; the menu is then read from that shop's saved form
+const shopParam = new URLSearchParams(location.search).get("s");
+if (D) render();
+else if (shopParam && /^[a-z0-9-]+$/.test(shopParam)) fetch(`shops/${shopParam}/form.json`, {cache: "no-cache"}).then(r => r.ok ? r.json() : null).then(d => {
+  if (!d || !Array.isArray(d.c) || !d.w) return showBad();
+  D = d; L = D.l === "es" ? "es" : "en"; shop = D.s ? `shops/${D.s}/` : ""; render(); }).catch(showBad);
+else showBad();
 </script>
 </body>
 </html>
