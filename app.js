@@ -132,8 +132,12 @@ function pricing(r, k = 1){
   const price = totalCost * num(r.markup) + labor, pieces = num(r.pieces) * k, per = pieces > 0 ? price / pieces : 0;
   return {ing, missing:c.missing, pack, totalCost, price, profit: price - totalCost, per, hours, labor, extra: price - totalCost - labor};
 }
-// Sizes a cake can be ordered in, worked out from the size the recipe is written for
-function sizeOptions(r){
+// Sizes you offer (Business → Pricing). Each cake's own size is always offered; extra sizes only once you turn them on.
+const ROUND_SIZES = ['6"', '8"', '9"', '10"', '12"'], PAN_SIZES = ["8×8", "9×9", "9×13"];
+const sizeOn = label => !!((db.sizesOn || {})[label]);
+function sizeOptions(r){ return allSizeOptions(r).filter(o => o.base || sizeOn(o.label)); }
+// Every size a cake could be made in, worked out from the size the recipe is written for
+function allSizeOptions(r){
   if (!r || r.sub) return [];
   const size = String(r.size || ""), round = size.match(/(\d+(?:\.\d+)?)\s*(?:"|”|in\b|inch)/i), pan = size.match(/(\d+)\s*[×x]\s*(\d+)/);
   if (r.cat === "Cheesecakes" || (round && !pan)) {
@@ -928,7 +932,7 @@ function editOrder(oid, preset){
       ${o.items.length ? "" : `<p class="small" style="margin:0 0 10px">No cakes yet.</p>`}
       ${o.items.map((it, i) => `<div class="oitem" data-i="${i}">
         <select class="o_rec">${cakeOpts(it.recipe)}</select>
-        ${sizeOptions(db.recipes[it.recipe]).length ? `<div class="chips minichips">${sizeOptions(db.recipes[it.recipe]).map(op => `<button type="button" class="chip ${(it.size || baseSize(db.recipes[it.recipe])) === op.label ? "on" : ""}" data-sz="${esc(op.label)}">${esc(op.label)}</button>`).join("")}</div>` : ""}
+        ${sizeOptions(db.recipes[it.recipe]).length > 1 ? `<div class="chips minichips">${sizeOptions(db.recipes[it.recipe]).map(op => `<button type="button" class="chip ${(it.size || baseSize(db.recipes[it.recipe])) === op.label ? "on" : ""}" data-sz="${esc(op.label)}">${esc(op.label)}</button>`).join("")}</div>` : ""}
         ${ADDONS().length ? `<div class="chips minichips addchips">${ADDONS().map(a => `<button type="button" class="chip ${(it.addons||[]).some(x => x.id === a.id) ? "on" : ""}" data-ad="${esc(a.id)}">+ ${esc(a.name)}${isFree(o) ? "" : ` <small>${mm(num(a.price))}</small>`}</button>`).join("")}</div>` : ""}
         <div class="orow"><div class="stepper sm"><button class="minus" aria-label="One less"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button><output>${it.qty}</output><button class="plus" aria-label="One more"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>
           ${isFree(o) ? `<span class="inl freeinl">Free</span>` : `<span class="inl"><em>$</em>${hideMoney ? `<input class="num o_price masked" value="•••" disabled data-v="${r2(num(it.price))}">` : `<input class="num o_price" inputmode="decimal" value="${r2(num(it.price))}">`}<em>each</em></span>`}
@@ -1183,7 +1187,7 @@ function renderBusiness(){
       ${tile("bz_paste", '<rect x="8" y="3" width="8" height="4" rx="1"/><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>', "Paste an order from WhatsApp", "Turns a form message into an order")}</div>
     <div class="group"><h4>Your shop</h4>
       ${tile("bz_biz", '<path d="M4 9l1.5-5h13L20 9"/><path d="M4 9h16v2a3 3 0 0 1-5.3 2 3 3 0 0 1-5.4 0A3 3 0 0 1 4 11z"/><path d="M5 13v7h14v-7"/>', "Name, logo &amp; contact", biz.name ? esc(biz.name) : "Shown on receipts, the menu and the form")}
-      ${tile("bz_pricing", '<circle cx="12" cy="12" r="9"/><path d="M12 7v10M15 9.5c0-1.4-1.3-2.5-3-2.5s-3 1-3 2.3c0 3 6 1.7 6 4.7 0 1.4-1.3 2.5-3 2.5s-3-1.1-3-2.5"/>', "Pricing", `Hourly rate${RATE() ? ` ${money(RATE())}/h` : ""}, delivery fee, add-ons`)}</div>
+      ${tile("bz_pricing", '<circle cx="12" cy="12" r="9"/><path d="M12 7v10M15 9.5c0-1.4-1.3-2.5-3-2.5s-3 1-3 2.3c0 3 6 1.7 6 4.7 0 1.4-1.3 2.5-3 2.5s-3-1.1-3-2.5"/>', "Pricing &amp; sizes", `Hourly rate${RATE() ? ` ${money(RATE())}/h` : ""}, sizes you offer, delivery fee, add-ons`)}</div>
     <div class="group"><h4>Your data</h4>
       ${tile("bz_settings", '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/>', "Backup &amp; settings", `${store.get("lastBackup", null) ? `Last backup ${esc(new Date(store.get("lastBackup")).toLocaleDateString(undefined, {month:"short", day:"numeric"}))}` : "No backup yet"}${IS_APP ? " · reminders, app updates" : ""}`)}</div>`;
   $("#bz_report").onclick = openReport; $("#bz_menu").onclick = openMenu; $("#bz_form").onclick = openOrderForm; $("#bz_paste").onclick = pasteOrder;
@@ -1701,18 +1705,23 @@ async function shareImages(list, title, saveOnly){
 }
 // ---------- PRICING EXTRAS: hourly rate, delivery fee, add-ons ----------
 function openPricingSettings(){
-  const biz = BIZ(); let list = clone(ADDONS());
+  const biz = BIZ(); let list = clone(ADDONS()); const sizes = {...(db.sizesOn || {})};
+  // the sizes each cake is written for are always on, so show them as on
+  for (const id of cakeIds()) { const b = baseSize(db.recipes[id]); if (b) sizes[b] = sizes[b] || "base"; }
   const rows = () => list.length ? list.map((a, i) => `<div class="addrow" data-i="${i}"><input class="ad_name" value="${esc(a.name)}" placeholder="e.g. Writing on the cake" aria-label="Add-on name">
       <div class="inl"><em>$</em><input class="num ad_price" inputmode="decimal" value="${num(a.price) ? r2(num(a.price)) : ""}" placeholder="0" aria-label="Price"></div>
       <button class="icon odel" aria-label="Remove add-on"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`).join("")
     : `<p class="small" style="margin:0 0 8px">No add-ons yet.</p>`;
-  openSheet("Pricing extras", `
+  openSheet("Pricing & sizes", `
     <div class="group"><h4>Your time</h4>
       <label class="field"><span>Your hourly rate</span><div class="inl depinl"><em>$</em><input class="num" id="pr_rate" inputmode="decimal" value="${num(biz.rate) ? r2(num(biz.rate)) : ""}" placeholder="0"><em>/h</em></div></label>
       <p class="small" style="margin:0">Then add the hands-on hours on each recipe page (mixing, baking, decorating; not chilling). Suggested price = cost × markup + your time. Leave it at 0 to price like before.</p></div>
     <div class="group"><h4>Delivery</h4>
       <label class="field"><span>Usual delivery fee</span><div class="inl depinl"><em>$</em><input class="num" id="pr_fee" inputmode="decimal" value="${num(biz.deliveryFee) ? r2(num(biz.deliveryFee)) : ""}" placeholder="0"></div></label>
       <p class="small" style="margin:0">Filled in when you choose Delivery on an order; you can change it per order.</p></div>
+    <div class="group"><h4>Sizes you offer</h4><p class="small" style="margin:0 0 10px">Each cake’s own size is always offered. Turn on other sizes when you have the pans; prices scale from <b>Your price</b>.</p>
+      <div class="field"><span>Round pans (cheesecakes)</span><div class="chips sizechips">${ROUND_SIZES.map(l => `<button type="button" class="chip ${sizes[l] ? "on" : ""}" data-szon="${esc(l)}">${esc(l)}</button>`).join("")}</div></div>
+      <div class="field" style="margin:0"><span>Square pans (brownies, tiramisu)</span><div class="chips sizechips">${PAN_SIZES.map(l => `<button type="button" class="chip ${sizes[l] ? "on" : ""}" data-szon="${esc(l)}">${esc(l)}</button>`).join("")}</div></div></div>
     <div class="group"><h4>Add-ons</h4><p class="small" style="margin:0 0 10px">Extras you charge for, picked per cake on an order (and on the order form).</p>
       <div id="pr_list">${rows()}</div>
       <button class="addline" id="pr_add"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add an add-on</button></div>
@@ -1722,10 +1731,13 @@ function openPricingSettings(){
       b.querySelectorAll(".addrow .odel").forEach(x => x.onclick = () => { grab(); const i = +x.closest(".addrow").dataset.i, gone = list.splice(i, 1)[0]; paint();
         toast(`Removed “${gone.name || "add-on"}”`, "Undo", () => { grab(); list.splice(i, 0, gone); paint(); }); }); };
     paint();
+    b.querySelectorAll("[data-szon]").forEach(c => c.onclick = () => { const l = c.dataset.szon;
+      if (sizes[l] === "base") { toast(`Some of your cakes are made in ${l}, so it’s always offered`); return; }
+      sizes[l] = !sizes[l]; c.classList.toggle("on", !!sizes[l]); });
     b.querySelector("#pr_add").onclick = () => { grab(); list.push({id: newId("a"), name: "", price: 0}); paint(); const ins = b.querySelectorAll(".ad_name"); ins[ins.length - 1].focus(); };
     b.querySelector("#pr_save").onclick = () => { grab();
       biz.rate = num(b.querySelector("#pr_rate").value); biz.deliveryFee = num(b.querySelector("#pr_fee").value);
-      db.addons = list.filter(a => a.name); saveDb(); close(); refreshAll(); toast("Saved"); };
+      db.addons = list.filter(a => a.name); db.sizesOn = Object.fromEntries(Object.entries(sizes).filter(([k, v]) => v === true)); saveDb(); close(); refreshAll(); toast("Saved"); };
   }, {tall:true});
 }
 // ---------- ORDER FORM FOR CUSTOMERS: a link that carries your cakes and prices; orders come back on WhatsApp ----------
@@ -1761,8 +1773,8 @@ function openOrderForm(){
     <label class="field"><span>Your WhatsApp number</span><input id="of_wa" type="tel" inputmode="tel" value="${esc(biz.whatsapp || "")}" placeholder="787-555-0123"></label>
     <div class="two"><label class="field"><span>Days of notice needed</span><input id="of_days" inputmode="numeric" value="${num(f.days)}"></label>
     <div class="field"><span>Form language</span>${langChips(rlang())}</div></div>
-    <label class="toggle"><span>Offer delivery<small>${num(biz.deliveryFee) ? `Fee ${money(num(biz.deliveryFee))}` : "No fee set"} · change it in Pricing extras</small></span><button class="switch ${f.delivery?"on":""}" id="of_del" role="switch"></button></label>
-    <div class="card note2">${n} cake${n===1?"":"s"} with the prices from your <b>Price menu</b>${ADDONS().length ? ` and ${ADDONS().length} add-on${ADDONS().length===1?"":"s"}` : ""}. Sizes are priced from your recipes. Your logo and cake photos show on the form once they’re added to your CakeCart site.</div>
+    <label class="toggle"><span>Offer delivery<small>${num(biz.deliveryFee) ? `Fee ${money(num(biz.deliveryFee))}` : "No fee set"} · change it in Business → Pricing &amp; sizes</small></span><button class="switch ${f.delivery?"on":""}" id="of_del" role="switch"></button></label>
+    <div class="card note2">${n} cake${n===1?"":"s"} with the prices from your <b>Price menu</b>${ADDONS().length ? ` and ${ADDONS().length} add-on${ADDONS().length===1?"":"s"}` : ""}. ${Object.keys(db.sizesOn || {}).length ? "Extra sizes are priced from Your price." : "Only each cake’s own size for now; turn on more in Pricing &amp; sizes."} Your logo and cake photos show on the form once they’re added to your CakeCart site.</div>
     ${MENU().samples ? `<div class="mnwarn"><b>Testing only.</b> The form will show the app’s sample photos (from Sugar Spun Run and Tastes Better From Scratch) for cakes without your own photo. Turn off “Use sample photos for testing” in the Price menu before sharing it with customers.</div>` : ""}
     ${telDigits(biz.whatsapp || "") ? `<button class="primary" id="of_share"><svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>Share the link</button>
     <div class="btnrow"><button class="ghostbtn" id="of_copy">Copy link</button><button class="ghostbtn" id="of_open">Try it yourself</button></div>

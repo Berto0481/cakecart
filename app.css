@@ -508,3 +508,6 @@ textarea{font:inherit}
 .sellrow input{width:84px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 #custList{margin-top:2px}
+
+.sizechips{flex-wrap:wrap;overflow:visible}
+.sizechips .chip{min-width:64px}
