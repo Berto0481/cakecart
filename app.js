@@ -148,6 +148,15 @@ function sizeOptions(r){
   return [];
 }
 const baseSize = r => (sizeOptions(r).find(o => o.base) || {label: ""}).label;
+// THE price of a cake, used by orders, the menu and the order form: your own price if you set one,
+// otherwise the suggested price rounded up to the dollar. Other sizes scale from it.
+function cakePrice(r, k = 1){
+  if (!r) return 0;
+  const sug = pricing(r).price, own = num(r.sell) > 0 ? num(r.sell) : 0;
+  if (Math.abs(k - 1) < 1e-9) return own || Math.ceil(sug - 0.005);
+  const sized = pricing(r, k).price;
+  return own ? Math.ceil(own * (sug > 0 ? sized / sug : k) - 0.005) : Math.ceil(sized - 0.005);
+}
 // Add-ons you charge extra for (writing, extra fruit…), set up in Settings
 const ADDONS = () => (db.addons = db.addons || []);
 const fmtQ = q => Number.isInteger(num(q)) ? String(num(q)) : (Math.round(num(q) * 10) / 10).toString();
@@ -261,7 +270,7 @@ function renderCats(){
 // Gentle reminders at the top of the Cakes tab: back up now and then; on iPhone, install to the Home Screen
 const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const IS_STANDALONE = !!(navigator.standalone || (window.matchMedia && matchMedia("(display-mode: standalone)").matches));
-function renderNudges(){
+function renderNudges(skipBackup){
   const el = $("#nudges"); if (!el) return;
   const now = Date.now(), last = store.get("lastBackup", null), snooze = store.get("bkSnooze", 0);
   const used = (db.orders || []).length > 0 || !!db.savedAt, days = last ? Math.floor((now - last) / 864e5) : null;
@@ -269,7 +278,7 @@ function renderNudges(){
   if (IS_IOS && !IS_STANDALONE && !IS_APP && !store.get("iosTipDone", false))
     items.push(`<div class="nudge"><b>Keep CakeCart on your Home Screen</b><p>Safari can erase a website’s saved data if you don’t open it for 7 days. Apps on the Home Screen are kept. First tap ⚙ and <b>Save a backup file</b>. Then tap Share <span aria-hidden="true">⬆</span> → <b>Add to Home Screen</b>, open CakeCart from there and use <b>Restore</b> to bring your data over.</p>
       <div class="nbtns"><button class="ghostbtn" data-n="ios-backup">Back up first</button><button class="ghostbtn" data-n="ios-done">Got it</button></div></div>`);
-  if (used && now > snooze && (days === null || days >= 14))
+  if (used && now > snooze && (days === null || days >= 14) && !(skipBackup && days === null))
     items.push(`<div class="nudge"><b>${days === null ? "You haven’t made a backup yet" : `Last backup was ${days} days ago`}</b><p>A backup file keeps your recipes, prices, photos and orders safe if anything happens to this phone.</p>
       <div class="nbtns"><button class="primary" data-n="backup">Back up now</button><button class="ghostbtn" data-n="later">Later</button></div></div>`);
   el.innerHTML = items.join("");
@@ -337,8 +346,12 @@ function compute(){
 function renderList(){
   const body = $("#listBody"), t = totalCakes();
   if (!t) {
-    body.innerHTML = `<div class="card empty" style="padding:36px 20px">Pick some cakes first.<br><br><button class="chip on" id="goCakes">Choose cakes</button></div>`;
-    $("#goCakes").onclick = () => go("cakes"); $("#totalbar").style.display = "none"; $("#uncheck").classList.add("idle"); return;
+    const up = ORDERS().filter(o => !o.done);
+    body.innerHTML = `<div class="card empty startshop"><b>What are you baking?</b><p>Make a list from the orders you have coming, or pick cakes yourself.</p>
+      ${up.length ? `<button class="primary" id="goOrders">Shop for upcoming orders (${up.length})</button>` : ""}
+      <button class="ghostbtn" id="goCakes" style="width:100%">Pick cakes</button></div>`;
+    $("#goCakes").onclick = () => go("cakes"); const go2 = $("#goOrders"); if (go2) go2.onclick = () => pickShopOrders(up.sort((a,b) => (a.due||"9").localeCompare(b.due||"9")));
+    $("#totalbar").style.display = "none"; $("#uncheck").classList.add("idle"); return;
   }
   $("#totalbar").style.display = "";
   const {tot, used, homemade} = compute(), ids = Object.keys(tot);
@@ -445,7 +458,7 @@ function renderRecipes(){
     if (r.sub && !inHome) { inHome = true; h += `</div><div class="aisle">Homemade ingredients</div><div class="cakelist">`; }
     let line;
     if (r.sub) { const c = recipeCost(r); line = `<span class="kv">Batch <b>${money(c.total)}</b></span><span class="kv">Per ${esc(r.yieldUnit||"unit")} <b>$${(r.yield>0?c.total/r.yield:0).toFixed(4)}</b></span>`; }
-    else { const p = pricing(r); line = `<span class="kv">Cost <b>${money(p.totalCost)}</b></span><span class="kv">Sell <b class="hot">${money(p.price)}</b></span><span class="kv">Per ${esc(r.piece||"slice")} <b>${money(p.per)}</b></span>`; }
+    else { const p = pricing(r); const cp = cakePrice(r); line = `<span class="kv">Cost <b>${money(p.totalCost)}</b></span><span class="kv">Sell <b class="hot">${money(cp)}</b></span><span class="kv">Per ${esc(r.piece||"slice")} <b>${money(num(r.pieces) ? cp / num(r.pieces) : 0)}</b></span>`; }
     const miss = recipeCost(r).missing.length;
     h += `<button class="cake rcard" data-id="${esc(id)}">${thumb(r, id, "slice")}<div class="cinfo"><h3>${esc(r.name)}</h3><div class="kvs">${line}</div>${miss?`<p class="warn">${miss} ingredient${miss>1?"s":""} without a price</p>`:""}</div><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>`;
   }
@@ -476,10 +489,11 @@ function recipeHtml(id){
       <div class="prow2"><span>Markup<small>Cost × markup</small></span><span class="inl"><input class="num" id="f_markup" inputmode="decimal" value="${r2(num(r.markup))}"><em>×</em></span></div>
       <div class="prow2"><span>Your time<small>${RATE() ? `Hands-on hours × ${money(RATE())}/h` : `<button class="linkish sm" id="f_rate">Set your hourly rate</button>`}</small></span><span class="inl"><input class="num" id="f_hours" inputmode="decimal" value="${num(r.hours) ? r2(num(r.hours)) : ""}" placeholder="0"><em>h</em></span></div>
       ${p.labor ? `<div class="prow2"><span>Pays you</span><b>${money(p.labor)}</b></div>` : ""}
-      <div class="prow2 big"><span>Suggested price<small>Whole ${esc(r.size||r.per||"cake")}</small></span><b class="hot">${money(p.price)}</b></div>
-      <div class="prow2"><span>Profit${p.labor ? `<small>Your pay ${money(p.labor)} + ${money(p.extra)} extra</small>` : ""}</span><b>${money(p.profit)}</b></div>
+      <div class="prow2"><span>Suggested price<small>Cost × markup${p.labor ? " + your time" : ""}</small></span><b>${money(p.price)}</b></div>
+      <div class="prow2 big sellrow"><span>Your price<small>What customers pay · used by orders, the menu and the form</small></span><span class="inl"><em>$</em><input class="num" id="f_sell" inputmode="decimal" value="${num(r.sell) ? r2(num(r.sell)) : ""}" placeholder="${Math.ceil(p.price - 0.005)}"></span></div>
+      <div class="prow2"><span>Profit at your price${p.labor ? `<small>Includes your pay ${money(p.labor)}</small>` : ""}</span><b>${money(cakePrice(r) - p.totalCost)}</b></div>
       <div class="prow2"><span>${esc((r.piece||"slice").replace(/^./,c=>c.toUpperCase()))}s</span><span class="inl"><input class="num" id="f_pieces" inputmode="numeric" value="${num(r.pieces)}"></span></div>
-      <div class="prow2 big"><span>Price per ${esc(r.piece||"slice")}</span><b class="hot">${money(p.per)}</b></div>
+      <div class="prow2"><span>Price per ${esc(r.piece||"slice")}</span><b class="hot">${money(num(r.pieces) ? cakePrice(r) / num(r.pieces) : 0)}</b></div>
     </div>`;
     if (p.missing.length) h += `<p class="warn pad">No price yet for ${p.missing.map(ingName).map(esc).join(", ")}, so the cost above is low.</p>`;
   }
@@ -511,7 +525,7 @@ function mountRecipe(id, body, close, el){
   const r = db.recipes[id], rerender = () => replaceSheetBody(el, recipeHtml(id), b => mountRecipe(id, b, close, el));
   const bindNum = (sel, key) => { const i = body.querySelector(sel); if (!i) return;
     i.onchange = () => { r[key] = num(i.value); saveDb(); rerender(); }; };
-  bindNum("#f_pack","packaging"); bindNum("#f_markup","markup"); bindNum("#f_pieces","pieces"); bindNum("#f_yield","yield"); bindNum("#f_hours","hours");
+  bindNum("#f_pack","packaging"); bindNum("#f_markup","markup"); bindNum("#f_pieces","pieces"); bindNum("#f_yield","yield"); bindNum("#f_hours","hours"); bindNum("#f_sell","sell");
   const fr = body.querySelector("#f_rate"); if (fr) fr.onclick = () => openPricingSettings();
   body.querySelectorAll(".line").forEach(b => b.onclick = () => editLine(id, +b.dataset.s, +b.dataset.i, rerender));
   body.querySelectorAll("[data-add]").forEach(b => b.onclick = () => editLine(id, +b.dataset.add, -1, rerender));
@@ -770,7 +784,7 @@ const KIND_LABEL = {gift: "Gift", sample: "Sample"};
 const orderLine = o => o.items.map(it => `${it.qty} × ${(db.recipes[it.recipe]?.name || it.name || "Cake").replace(/ Cheesecake$/,"")}${sizeTag(it) ? ` ${sizeTag(it)}` : ""}${(it.addons||[]).length ? " +" + it.addons.length : ""}`).join(" · ");
 function daysUntil(s){ const d = parseDay(s); if (!d) return null; const t = parseDay(todayStr()); return Math.round((d - t) / 86400000); }
 function dueLabel(o){
-  if (o.done) return `<span class="badge done">Delivered</span>`;
+  if (o.done) return statusBadge(o);
   const n = daysUntil(o.due); if (n == null) return "";
   if (n < 0) return `<span class="badge late">${-n} day${n<-1?"s":""} late</span>`;
   if (n === 0) return `<span class="badge soon">Today</span>`;
@@ -801,7 +815,7 @@ function renderOrders(){
       ${monthExp ? `<div class="msub">Other expenses ${mm(monthExp)} · <b>after expenses ${mm(sales - cost - monthExp)}</b></div>` : ""}
     </div>`;
   if (upcoming.length) h += `<button class="primary shopbtn" id="shopUpcoming"><svg viewBox="0 0 24 24"><path d="M3 4h2l2.4 11h10.2L20 8H7"/><circle cx="9" cy="19.5" r="1.5"/><circle cx="17" cy="19.5" r="1.5"/></svg>Shop for upcoming orders</button>`;
-  h += `<div class="btnrow obtns"><button class="ghostbtn" id="openCustomers"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></svg>Customers</button><button class="ghostbtn" id="openReport"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Report</button><button class="ghostbtn" id="openBake"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Bake plan</button></div>`;
+  h += `<div class="btnrow obtns"><button class="ghostbtn" id="openReport"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Report</button><button class="ghostbtn" id="openBake"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Bake plan</button></div>`;
   h += `<div class="seg">
       <button class="chip ${ofilter==="upcoming"?"on":""}" data-f="upcoming">Upcoming (${upcoming.length})</button>
       <button class="chip ${ofilter==="done"?"on":""}" data-f="done">Delivered (${all.length-upcoming.length})</button>
@@ -822,7 +836,7 @@ function renderOrders(){
   $("#ordersBody").querySelectorAll(".seg .chip").forEach(c => c.onclick = () => { ofilter = c.dataset.f; renderOrders(); });
   $("#ordersBody").querySelectorAll(".ocard").forEach(c => c.onclick = () => editOrder(c.dataset.id));
   const sb = $("#shopUpcoming"); if (sb) sb.onclick = () => pickShopOrders(upcoming);
-  $("#openCustomers").onclick = openCustomers; $("#openReport").onclick = openReport; $("#openBake").onclick = openBakePlan;
+  $("#openReport").onclick = openReport; $("#openBake").onclick = openBakePlan;
   updateOrderBadge(); paintEye();
 }
 // Choose which upcoming orders to shop for; the next 7 days are ticked to start
@@ -862,23 +876,21 @@ function shopForItems(items, what){
 const leadDays = r => r && r.lead != null ? num(r.lead) : (r && r.cat === "Other" ? 0 : 1);
 const dayKey = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 function openBakePlan(){
-  const today = parseDay(todayStr()), byDay = {}, noDate = [];
-  for (const o of ORDERS().filter(o => !o.done)) {
-    if (!parseDay(o.due)) { noDate.push(o); continue; }
-    for (const it of o.items) { const d = parseDay(o.due); d.setDate(d.getDate() - leadDays(db.recipes[it.recipe])); (byDay[dayKey(d)] = byDay[dayKey(d)] || []).push({o, it}); }
-  }
+  const today = parseDay(todayStr()), byDay = {}, noDate = ORDERS().filter(o => !o.done && !parseDay(o.due));
+  for (const e of bakeEntries()) (byDay[e.day] = byDay[e.day] || []).push(e);
   const keys = Object.keys(byDay).sort().filter(k => (parseDay(k) - today) / 864e5 <= 30);
   const label = k => { const n = Math.round((parseDay(k) - today) / 864e5);
     return n < 0 ? `<span class="warnc">Late · ${esc(fmtDay(k))}</span>` : n === 0 ? `Today · ${esc(fmtDay(k))}` : n === 1 ? `Tomorrow · ${esc(fmtDay(k))}` : esc(fmtDay(k)); };
   const name = it => `${it.qty} × ${esc((db.recipes[it.recipe]?.name || it.name || "Cake"))}${sizeTag(it) ? ` ${esc(sizeTag(it))}` : ""}`;
   openSheet("Bake plan", `<p class="small" style="margin:0 0 12px">When to bake each cake, worked back from its due date. Change “bake how many days before” in a recipe’s details.</p>
     ${keys.length ? keys.map(k => `<div class="group bakeday ${Math.round((parseDay(k) - today) / 864e5) < 0 ? "late" : ""}"><h4>${label(k)}</h4>
-      <div class="pickl">${byDay[k].map(({o, it}) => `<button class="pickrow bprow" data-o="${esc(o.id)}"><span class="picktxt"><b>${name(it)}</b>
-        <small>for ${esc(o.customer || "No name")} · due ${esc(fmtDay(o.due))}${o.method ? ` · ${o.method === "delivery" ? "delivery" : "pickup"}` : ""}${isFree(o) ? ` · ${KIND_LABEL[o.kind]}` : ""}${(it.addons||[]).length ? ` · + ${esc(it.addons.map(a => a.name).join(", "))}` : ""}</small></span></button>`).join("")}</div>
+      <div class="pickl">${byDay[k].map(({o, it}) => `<div class="pickrow bprow ${o.baked ? "isbaked" : ""}"><button class="pickhit" data-o="${esc(o.id)}"><span class="picktxt"><b>${name(it)}</b>
+        <small>for ${esc(o.customer || "No name")} · due ${esc(fmtDay(o.due))}${o.method ? ` · ${o.method === "delivery" ? "delivery" : "pickup"}` : ""}${isFree(o) ? ` · ${KIND_LABEL[o.kind]}` : ""}${(it.addons||[]).length ? ` · + ${esc(it.addons.map(a => a.name).join(", "))}` : ""}</small></span></button><button class="chip bakedbtn ${o.baked ? "on" : ""}" data-baked="${esc(o.id)}">${o.baked ? "Baked ✓" : "Baked"}</button></div>`).join("")}</div>
       <button class="ghostbtn bpshop" data-k="${k}" style="width:100%">Shopping list for this day</button></div>`).join("")
       : `<div class="empty">Nothing to bake in the next 30 days.</div>`}
     ${noDate.length ? `<p class="small">${noDate.length} upcoming order${noDate.length===1?" has":"s have"} no due date, so ${noDate.length===1?"it isn’t":"they aren’t"} planned.</p>` : ""}`, (b, close) => {
-    b.querySelectorAll(".bprow").forEach(r => r.onclick = () => editOrder(r.dataset.o));
+    b.querySelectorAll(".bprow .pickhit").forEach(r => r.onclick = () => editOrder(r.dataset.o));
+    b.querySelectorAll("[data-baked]").forEach(x => x.onclick = () => { const o = ORDERS().find(z => z.id === x.dataset.baked); setBaked(x.dataset.baked, !o.baked); close(); setTimeout(openBakePlan, 260); });
     b.querySelectorAll(".bpshop").forEach(x => x.onclick = () => { close(); shopForItems(byDay[x.dataset.k].map(e => e.it), fmtDay(x.dataset.k) + "’s baking"); });
   }, {tall:true});
 }
@@ -892,6 +904,11 @@ function editOrder(oid, preset){
   const custNote = () => { const id = findCustomer(o.customer), c = id && CUSTOMERS()[id]; return c && c.notes ? `<div class="cnotecard"><b>Notes for ${esc(c.name)}</b>${esc(c.notes)}</div>` : ""; };
   const cakeOpts = sel => cakeIds().map(id => `<option value="${esc(id)}" ${id===sel?"selected":""}>${esc(db.recipes[id].name)}</option>`).join("");
   const body = () => `
+    ${isNew ? "" : `<div class="seg3 statusseg" role="group" aria-label="Status">
+      <button type="button" class="chip ${!o.baked && !o.done ? "on" : ""}" data-st="confirmed">Confirmed</button>
+      <button type="button" class="chip ${o.baked && !o.done ? "on" : ""}" data-st="baked">Baked</button>
+      <button type="button" class="chip ${o.done ? "on" : ""}" data-st="done">${o.method === "pickup" ? "Picked up" : "Delivered"}</button></div>`}
+    <div class="group"><h4>Customer &amp; date</h4>
     ${isNew && !preset ? `<button class="ghostbtn pastebtn" id="o_paste" style="width:100%;margin-bottom:12px"><svg viewBox="0 0 24 24"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/></svg>Paste an order from WhatsApp</button>` : ""}
     <label class="field"><span>Customer</span><input id="o_cust" value="${esc(o.customer)}" placeholder="e.g. Maria" list="o_custlist" autocomplete="off"></label>
     <datalist id="o_custlist">${Object.values(CUSTOMERS()).map(c => `<option value="${esc(c.name)}"></option>`).join("")}</datalist>
@@ -901,12 +918,13 @@ function editOrder(oid, preset){
       <button type="button" class="chip ${o.method==="pickup"?"on":""}" data-m="pickup">Pickup</button>
       <button type="button" class="chip ${o.method==="delivery"?"on":""}" data-m="delivery">Delivery</button></div></div>
     ${o.method === "delivery" && !isFree(o) ? `<label class="field"><span>Delivery fee</span><div class="inl depinl"><em>$</em>${hideMoney ? `<input class="num masked" id="o_fee" value="•••" disabled data-v="${r2(num(o.fee))}">` : `<input class="num" id="o_fee" inputmode="decimal" value="${num(o.fee) ? r2(num(o.fee)) : ""}" placeholder="0">`}</div></label>` : ""}
-    <div class="field"><span>Type of order</span><div class="seg2 kindseg">
+    </div>
+    <div class="group"><h4>Cakes</h4>
+      <div class="seg2 kindseg" role="group" aria-label="Type of order">
       <button type="button" class="chip ${!isFree(o)?"on":""}" data-k="">Sale</button>
       <button type="button" class="chip ${o.kind==="gift"?"on":""}" data-k="gift">Gift</button>
       <button type="button" class="chip ${o.kind==="sample"?"on":""}" data-k="sample">Sample</button></div>
-      ${isFree(o) ? `<p class="small" style="margin:6px 0 0">Not charged. It still goes on your shopping list and reminders, but stays out of sales and profit.</p>` : ""}</div>
-    <div class="group"><h4>Cakes</h4>
+      ${isFree(o) ? `<p class="small" style="margin:6px 0 10px">Not charged. It still goes on your shopping list and reminders, but stays out of sales and profit.</p>` : `<div style="height:10px"></div>`}
       ${o.items.length ? "" : `<p class="small" style="margin:0 0 10px">No cakes yet.</p>`}
       ${o.items.map((it, i) => `<div class="oitem" data-i="${i}">
         <select class="o_rec">${cakeOpts(it.recipe)}</select>
@@ -915,7 +933,7 @@ function editOrder(oid, preset){
         <div class="orow"><div class="stepper sm"><button class="minus" aria-label="One less"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button><output>${it.qty}</output><button class="plus" aria-label="One more"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>
           ${isFree(o) ? `<span class="inl freeinl">Free</span>` : `<span class="inl"><em>$</em>${hideMoney ? `<input class="num o_price masked" value="•••" disabled data-v="${r2(num(it.price))}">` : `<input class="num o_price" inputmode="decimal" value="${r2(num(it.price))}">`}<em>each</em></span>`}
           <button class="icon odel" aria-label="Remove"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
-        <p class="small" style="margin:4px 0 0">${isFree(o) ? "" : `Suggested ${mm(pricing(db.recipes[it.recipe]||{sections:[]}).price)} · `}costs you ${mm(num(it.cost))}</p>
+        <p class="small" style="margin:4px 0 0">${isFree(o) ? "" : `Your price ${mm(cakePrice(db.recipes[it.recipe], num(it.k || 1)))} · `}costs you ${mm(num(it.cost))}</p>
       </div>`).join("")}
       <button class="addline" id="o_add"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add a cake</button>
     </div>
@@ -934,12 +952,12 @@ function editOrder(oid, preset){
       <div class="field"><span>Paid with</span><div class="seg2 payseg">${Object.entries(PAY).map(([k, v]) => `<button type="button" class="chip ${o.pay===k?"on":""}" data-pay="${k}">${v}</button>`).join("")}</div></div>
       <div class="prow2 big balrow"><span>Balance due</span><b class="${balanceDue(o) > 0.005 ? "warnc" : ""}">${mm(balanceDue(o))}</b></div>
     </div>`}
-    <label class="toggle"><span>Delivered<small>Moves it out of Upcoming</small></span><button class="switch ${o.done?"on":""}" id="o_done" role="switch"></button></label>
-    <label class="field"><span>Notes <small>(optional)</small></span><input id="o_notes" value="${esc(o.notes||"")}" placeholder="e.g. Happy birthday writing, pickup 3pm"></label>
+    <div class="group"><h4>Notes</h4>
+      <label class="field" style="margin:0"><span class="sr">Notes</span><textarea id="o_notes" rows="2" placeholder="e.g. Happy birthday writing, pickup 3pm">${esc(o.notes||"")}</textarea></label></div>
     <button class="primary" id="o_save">${isNew?"Save order":"Save"}</button>
     <div class="btnrow" ${isFree(o) ? `style="display:none"` : ""}><button class="ghostbtn rcptbtn" id="o_rcpt"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg>Receipt for customer</button></div>
     <div class="btnrow"><button class="ghostbtn" id="o_shop">Shopping list for this order</button>${isNew?"":`<button class="ghostbtn danger" id="o_del">Delete order</button>`}</div>`;
-  openSheet(isNew ? "New order" : "Order", body(), (b, close, el) => mount(b, close, el), {tall:true, onClose: () => { if (view === "orders") renderOrders(); }});
+  openSheet(isNew ? "New order" : "Order", body(), (b, close, el) => mount(b, close, el), {tall:true, onClose: () => refreshAll()});
   function grab(b){
     o.customer = b.querySelector("#o_cust").value.trim(); o.due = b.querySelector("#o_due").value; o.notes = b.querySelector("#o_notes").value.trim();
     b.querySelectorAll(".oitem").forEach(row => { const it = o.items[+row.dataset.i], pi = row.querySelector(".o_price"); if (pi) it.price = num(pi.dataset.v ?? pi.value); });
@@ -950,7 +968,7 @@ function editOrder(oid, preset){
   function addItem(rid, size, addonIds){
     const r = db.recipes[rid], opts = sizeOptions(r), op = opts.find(x => x.label === size) || opts.find(x => x.base) || {k: 1, label: ""};
     const p = pricing(r, op.k), ads = (addonIds || []).map(x => typeof x === "object" ? x : ADDONS().find(a => a.id === x || a.name === x)).filter(Boolean).map(a => ({id: a.id, name: a.name, price: num(a.price), cost: num(a.cost)}));
-    const it = {recipe: rid, name: r.name, qty: 1, price: Math.ceil(p.price - 0.005) + ads.reduce((t, a) => t + a.price, 0), cost: r2(p.totalCost + ads.reduce((t, a) => t + a.cost, 0))};
+    const it = {recipe: rid, name: r.name, qty: 1, price: cakePrice(r, op.k) + ads.reduce((t, a) => t + a.price, 0), cost: r2(p.totalCost + ads.reduce((t, a) => t + a.cost, 0))};
     if (op.label) { it.size = op.label; it.k = op.k; } if (ads.length) it.addons = ads;
     return it;
   }
@@ -978,7 +996,8 @@ function editOrder(oid, preset){
     const dpi = b.querySelector("#o_dep"); if (dpi) dpi.onchange = () => re();
     b.querySelectorAll("[data-pay]").forEach(c => c.onclick = () => { o.pay = o.pay === c.dataset.pay ? "" : c.dataset.pay; if (!o.pay) delete o.pay;
       b.querySelectorAll("[data-pay]").forEach(x => x.classList.toggle("on", x.dataset.pay === o.pay)); });
-    b.querySelector("#o_done").onclick = e => { o.done = !o.done; e.currentTarget.classList.toggle("on", o.done); };
+    b.querySelectorAll("[data-st]").forEach(c => c.onclick = () => { const st = c.dataset.st; o.baked = st !== "confirmed"; o.done = st === "done";
+      b.querySelectorAll("[data-st]").forEach(x => x.classList.toggle("on", x === c)); });
     b.querySelector("#o_cust").oninput = e => { o.customer = e.target.value; b.querySelector("#o_cnote").innerHTML = custNote(); };
     const save = () => { grab(b); if (!o.items.length) { toast("Add at least one cake"); return false; }
       if (!o.created) o.created = todayStr();
@@ -1005,6 +1024,7 @@ function migrateDb(){
   db.orders = db.orders || []; CUSTOMERS(); db.expenses = db.expenses || [];
   // one-time fixes to the built-in recipes on phones that already have them
   db.fixes = db.fixes || {};
+  if (!db.fixes.sell) { const mn = store.get("menu", {}); for (const [id, v] of Object.entries(mn.price || {})) if (db.recipes[id] && !(num(db.recipes[id].sell) > 0) && num(v) > 0) db.recipes[id].sell = num(v); if (mn.price) { delete mn.price; store.set("menu", mn); } db.fixes.sell = true; saveDb(); }
   if (!db.fixes.water) { if (!db.ingredients.Water) db.ingredients.Water = clone(DEFAULTS.ingredients.Water); addWaterLines(db.recipes); db.fixes.water = true; saveDb(); }
   for (const o of db.orders) if (!o.customerId || !CUSTOMERS()[o.customerId]) { const id = findOrMakeCustomer(o.customer); if (id) o.customerId = id; else delete o.customerId; }
 }
@@ -1075,6 +1095,113 @@ function openCustomer(cid, after){
     }
   }, {tall: !isNew});
 }
+// ---------- TODAY: what's due, what to bake, what's owed, and getting set up ----------
+// Every cake of every open order, placed on the day it should be baked (due date minus "bake N days before")
+function bakeEntries(){
+  const out = [];
+  for (const o of ORDERS().filter(o => !o.done && parseDay(o.due))) for (const it of o.items) {
+    const d = parseDay(o.due); d.setDate(d.getDate() - leadDays(db.recipes[it.recipe])); out.push({o, it, day: dayKey(d)});
+  }
+  return out;
+}
+function setupSteps(){
+  const biz = BIZ(), noPrice = Object.keys(db.ingredients).filter(id => usedIn(id).length && unitCost(id) == null).length;
+  return [
+    {k:"biz", done: !!biz.name, t:"Your business name", d:"Shows on receipts, the menu and the order form", go: () => editBusiness()},
+    {k:"logo", done: !!biz.logo, t:"Your logo", d:"Optional; replaces the name on receipts and the menu", go: () => editBusiness(), opt: true},
+    {k:"prices", done: !noPrice, t: noPrice ? `${noPrice} ingredient${noPrice===1?"":"s"} without a price` : "Ingredient prices", d:"Needed for accurate costs and prices", go: () => { ifilter = "noprice"; go("ingredients"); }},
+    {k:"rate", done: RATE() > 0, t:"Your hourly rate", d:"Optional; puts your time into the price", go: () => openPricingSettings(), opt: true},
+    {k:"wa", done: !!telDigits(biz.whatsapp || ""), t:"WhatsApp number", d:"For the customer order form", go: () => editBusiness(), opt: true},
+    {k:"backup", done: !!store.get("lastBackup", null), t:"Your first backup", d:"Keeps everything safe", go: () => openSettings()}
+  ];
+}
+function renderToday(){
+  const el = $("#todayBody"); if (!el) return;
+  const biz = BIZ(), today = parseDay(todayStr()), tk = todayStr(), tomorrow = new Date(today.getTime() + 864e5);
+  const steps = setupSteps(), left = steps.filter(x => !x.done && !x.opt).length, showSetup = !store.get("setupHidden", false) && steps.some(x => !x.done);
+  const bake = bakeEntries().filter(e => !e.o.baked && e.day <= dayKey(tomorrow)).sort((a, b) => a.day.localeCompare(b.day));
+  const soon = ORDERS().filter(o => !o.done && (daysUntil(o.due) ?? 99) <= 7).sort((a, b) => (a.due || "9").localeCompare(b.due || "9"));
+  const owed = soon.reduce((t, o) => t + balanceDue(o), 0), upAll = ORDERS().filter(o => !o.done);
+  const y = today.getFullYear(), m = today.getMonth();
+  const inMonth = ORDERS().filter(o => { const d = parseDay(o.due || o.created); return d && d.getFullYear() === y && d.getMonth() === m && !isFree(o); });
+  const sales = inMonth.reduce((a, o) => a + orderTotal(o), 0), profit = sales - inMonth.reduce((a, o) => a + orderCost(o), 0);
+  const dayName = k => k < tk ? `<span class="warnc">Late</span>` : k === tk ? "Today" : "Tomorrow";
+  const hello = new Date().getHours() < 12 ? "Good morning" : new Date().getHours() < 18 ? "Good afternoon" : "Good evening";
+  el.innerHTML = `
+    <div class="hello"><h1>${hello}!</h1><p>${esc(new Date().toLocaleDateString(undefined, {weekday:"long", month:"long", day:"numeric"}))}${biz.name ? ` · ${esc(biz.name)}` : ""}</p></div>
+    <div class="quick">
+      <button class="qa" id="t_new"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>New order</span></button>
+      <button class="qa" id="t_paste"><svg viewBox="0 0 24 24"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/></svg><span>Paste from WhatsApp</span></button>
+      <button class="qa" id="t_shop" ${upAll.length ? "" : "disabled"}><svg viewBox="0 0 24 24"><path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6.2"/><circle cx="10" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/></svg><span>Shop for orders</span></button>
+    </div>
+    <div id="nudges"></div>
+    ${showSetup ? `<div class="card setup"><div class="sethead"><b>${left ? "Finish setting up" : "Almost done"}</b><button class="linkish sm" id="t_hideSetup">Hide</button></div>
+      ${steps.map(x => `<button class="setrow ${x.done ? "done" : ""}" data-step="${x.k}"><span class="pickbox" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span class="picktxt"><b>${esc(x.t)}${x.opt && !x.done ? ` <small class="opt">optional</small>` : ""}</b><small>${esc(x.d)}</small></span></button>`).join("")}</div>` : ""}
+    <div class="group"><h4>To bake</h4>
+      ${bake.length ? `<div class="pickl">${bake.map(e => `<div class="pickrow bakerow"><span class="picktxt"><b>${dayName(e.day)} · ${e.it.qty} × ${esc(db.recipes[e.it.recipe]?.name || e.it.name || "Cake")}${sizeTag(e.it) ? ` ${esc(sizeTag(e.it))}` : ""}</b><small>for ${esc(e.o.customer || "No name")} · due ${esc(fmtDay(e.o.due))}</small></span><button class="chip bakedbtn" data-baked="${esc(e.o.id)}">Baked</button></div>`).join("")}</div>`
+        : `<p class="small" style="margin:0">Nothing to bake today or tomorrow.</p>`}
+      <button class="linkish" id="t_plan">See the full bake plan</button></div>
+    <div class="group"><h4>Due in the next 7 days</h4>
+      ${soon.length ? `<div class="pickl">${soon.map(o => `<button class="pickrow duerow" data-o="${esc(o.id)}"><span class="picktxt"><b>${esc(o.customer || "No name")} ${statusBadge(o)}</b><small>${esc(fmtDay(o.due))}${o.method ? ` · ${o.method === "delivery" ? "Delivery" : "Pickup"}` : ""} · ${esc(orderLine(o))}</small></span>${balanceDue(o) > 0.005 ? `<b class="warnc owe">${mm(balanceDue(o))}</b>` : isFree(o) ? `<small class="muted">${KIND_LABEL[o.kind]}</small>` : `<small class="paidc">Paid</small>`}</button>`).join("")}</div>`
+        : `<p class="small" style="margin:0">No orders due this week.</p>`}</div>
+    <div class="card month todaymoney"><div class="sethead"><b>Money</b><button class="eyepill" id="t_eye"></button></div>
+      <div class="mgrid"><div><small>To collect this week</small><b class="${owed > 0.005 ? "warnc" : ""}">${mm(owed)}</b></div><div><small>Sales this month</small><b>${mm(sales)}</b></div><div><small>Profit this month</small><b>${mm(profit)}</b></div></div>
+      <button class="linkish" id="t_report">Open the business report</button></div>`;
+  renderNudges(showSetup);
+  $("#t_new").onclick = () => editOrder(null);
+  $("#t_paste").onclick = () => pasteOrder();
+  $("#t_shop").onclick = () => pickShopOrders(upAll.sort((a, b) => (a.due || "9").localeCompare(b.due || "9")));
+  $("#t_plan").onclick = openBakePlan;
+  $("#t_report").onclick = openReport;
+  const hs = $("#t_hideSetup"); if (hs) hs.onclick = () => { store.set("setupHidden", true); renderToday(); };
+  el.querySelectorAll("[data-step]").forEach(b => b.onclick = () => { const x = steps.find(z => z.k === b.dataset.step); if (x) x.go(); });
+  el.querySelectorAll("[data-baked]").forEach(b => b.onclick = () => setBaked(b.dataset.baked, true));
+  el.querySelectorAll(".duerow").forEach(b => b.onclick = () => editOrder(b.dataset.o, null, renderToday));
+  const eye = $("#t_eye"); eye.innerHTML = (hideMoney ? EYE : EYE_OFF) + `<span>${hideMoney ? "Show" : "Hide"}</span>`;
+  eye.onclick = () => { hideMoney = !hideMoney; store.set("hideMoney", hideMoney); paintEye(); renderToday(); };
+}
+// Order status: Confirmed → Baked → Delivered / Picked up
+function setBaked(oid, yes){
+  const o = ORDERS().find(x => x.id === oid); if (!o) return;
+  const snap = snapshot(); o.baked = !!yes; saveDb(); refreshAll();
+  undoToast(yes ? `Marked baked: ${o.customer || "order"}` : "Marked not baked", snap);
+}
+function statusBadge(o){
+  if (o.done) return `<span class="badge done">${o.method === "pickup" ? "Picked up" : "Delivered"}</span>`;
+  if (o.baked) return `<span class="badge baked">Baked</span>`;
+  return "";
+}
+// ---------- BUSINESS: every business tool in one place ----------
+function renderBusiness(){
+  const el = $("#businessBody"); if (!el) return;
+  const biz = BIZ(), tile = (id, icon, t, d) => `<button class="card biztile" id="${id}"><span class="bzi" aria-hidden="true"><svg viewBox="0 0 24 24">${icon}</svg></span><span class="picktxt"><b>${t}</b><small>${d}</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>`;
+  el.innerHTML = `
+    <div class="group"><h4>Selling</h4>
+      ${tile("bz_report", '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', "Business report", "Sales, true profit, best sellers, expenses")}
+      ${tile("bz_menu", '<path d="M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M9 8h6M9 12h6M9 16h4"/>', "Price menu", "Photo menu pages to post or send")}
+      ${tile("bz_form", '<path d="M21 12a9 9 0 1 1-4-7.5L21 3v5h-5"/>', "Order form for customers", "A link that sends orders to your WhatsApp")}
+      ${tile("bz_paste", '<rect x="8" y="3" width="8" height="4" rx="1"/><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>', "Paste an order from WhatsApp", "Turns a form message into an order")}</div>
+    <div class="group"><h4>Your shop</h4>
+      ${tile("bz_biz", '<path d="M4 9l1.5-5h13L20 9"/><path d="M4 9h16v2a3 3 0 0 1-5.3 2 3 3 0 0 1-5.4 0A3 3 0 0 1 4 11z"/><path d="M5 13v7h14v-7"/>', "Name, logo &amp; contact", biz.name ? esc(biz.name) : "Shown on receipts, the menu and the form")}
+      ${tile("bz_pricing", '<circle cx="12" cy="12" r="9"/><path d="M12 7v10M15 9.5c0-1.4-1.3-2.5-3-2.5s-3 1-3 2.3c0 3 6 1.7 6 4.7 0 1.4-1.3 2.5-3 2.5s-3-1.1-3-2.5"/>', "Pricing", `Hourly rate${RATE() ? ` ${money(RATE())}/h` : ""}, delivery fee, add-ons`)}</div>
+    <div class="group"><h4>Your data</h4>
+      ${tile("bz_settings", '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/>', "Backup &amp; settings", `${store.get("lastBackup", null) ? `Last backup ${esc(new Date(store.get("lastBackup")).toLocaleDateString(undefined, {month:"short", day:"numeric"}))}` : "No backup yet"}${IS_APP ? " · reminders, app updates" : ""}`)}</div>`;
+  $("#bz_report").onclick = openReport; $("#bz_menu").onclick = openMenu; $("#bz_form").onclick = openOrderForm; $("#bz_paste").onclick = pasteOrder;
+  $("#bz_biz").onclick = () => editBusiness(renderBusiness); $("#bz_pricing").onclick = openPricingSettings; $("#bz_settings").onclick = openSettings;
+}
+// ---------- CUSTOMERS (a page under Orders) ----------
+let cquery = "";
+function renderCustomersView(){
+  const el = $("#custList"); if (!el) return;
+  const ids = Object.keys(CUSTOMERS()).filter(id => { const c = CUSTOMERS()[id]; return !cquery || normName(c.name + " " + (c.phone || "")).includes(normName(cquery)); })
+    .sort((a, b) => { const la = custStats(a).last || "", lb = custStats(b).last || ""; return lb.localeCompare(la) || CUSTOMERS()[a].name.localeCompare(CUSTOMERS()[b].name); });
+  el.innerHTML = ids.length ? ids.map(id => { const c = CUSTOMERS()[id], st = custStats(id);
+    return `<button class="pickrow custrow" data-id="${esc(id)}"><span class="cav" aria-hidden="true">${esc((c.name.trim()[0] || "?").toUpperCase())}</span>
+      <span class="picktxt"><b>${esc(c.name)}</b><small>${st.n} order${st.n===1?"":"s"}${st.spent ? ` · ${mm(st.spent)} spent` : ""}${st.last ? ` · last ${esc(fmtDay(st.last))}` : ""}${st.owes > 0.005 ? ` · <span class="warnc">owes ${mm(st.owes)}</span>` : ""}</small>
+      ${c.notes ? `<small class="cnote">${esc(c.notes)}</small>` : ""}</span></button>`; }).join("")
+    : `<div class="card empty">${cquery ? "No one matches that." : "No customers yet. They’re added automatically when you save an order."}</div>`;
+  el.querySelectorAll(".custrow").forEach(r => r.onclick = () => openCustomer(r.dataset.id, renderCustomersView));
+}
 // ---------- BUSINESS REPORT ----------
 const EXP_CATS = ["Gas", "Equipment", "Packaging", "Ads", "Other"];
 const EXPENSES = () => (db.expenses = db.expenses || []);
@@ -1131,7 +1258,7 @@ function openReport(){
           <button class="ghostbtn" id="ex_add" style="width:100%"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add expense</button>
         </div></div>`;
   };
-  openSheet("Business report", body(), (b, close, el) => mount(b, close, el), {tall:true, onClose: () => { if (view === "orders") renderOrders(); }});
+  openSheet("Business report", body(), (b, close, el) => mount(b, close, el), {tall:true, onClose: () => refreshAll()});
   function mount(b, close, el){
     const re = () => replaceSheetBody(el, body(), nb => mount(nb, close, el));
     b.querySelectorAll("[data-p]").forEach(c => c.onclick = () => { period = c.dataset.p; re(); });
@@ -1428,7 +1555,7 @@ async function openReceipt(oid){
 const MENU = () => { const m = store.get("menu", {}); m.off = m.off || {}; m.price = m.price || {}; if (m.slicesV !== 2) { m.slices = false; m.slicesV = 2; } m.note = m.note || ""; if (m.samples == null) m.samples = true; if (m.fit == null) m.fit = true; m.per = m.per === 6 ? 6 : 4; return m; };
 const menuIds = () => cakeIds();
 const fmtP = v => Math.abs(v - Math.round(v)) < 0.005 ? `$${Math.round(v)}` : money(v);
-function menuPrice(id, m){ const p = num(m.price[id]); if (p > 0) return p; const c = pricing(db.recipes[id]).price; return c > 0 ? Math.ceil(c) : 0; }
+function menuPrice(id){ return cakePrice(db.recipes[id]); }
 const slicePrice = (r, whole) => num(r.pieces) > 0 && whole > 0 ? Math.ceil(whole / num(r.pieces) - 0.005) : 0;
 const imgCache = {};
 function loadImg(src){ if (!src) return Promise.resolve(null); if (imgCache[src]) return imgCache[src];
@@ -1533,7 +1660,7 @@ async function openMenu(){
       <label class="toggle"><span>Show the whole photo<small>Nothing cut off; off fills the card edge to edge</small></span><button class="switch ${m.fit?"on":""}" id="mn_fit" role="switch"></button></label>
       <label class="toggle"><span>Use sample photos for testing<small>Fills in cakes that don’t have your own photo yet</small></span><button class="switch ${m.samples?"on":""}" id="mn_smp" role="switch"></button></label>
       <label class="field"><span>Note at the bottom <small>(optional)</small></span><input id="mn_note" value="${esc(m.note)}" placeholder="e.g. Order 3 days ahead · Delivery in Ponce"></label>
-      <p class="small" style="margin:0 0 8px">Tap a cake to show or hide it. Prices start at your selling price, rounded up to the dollar; type your own to change them. Add your own photos in each recipe’s details.</p>
+      <p class="small" style="margin:0 0 8px">Tap a cake to show or hide it. The price is each cake’s <b>Your price</b> (the same one orders and the order form use); change it here or on the recipe page. Add your own photos in each recipe’s details.</p>
       <div class="pickl" id="mn_list"></div></div>`, (b, close) => {
     let t = null;
     const save = () => store.set("menu", m);
@@ -1544,9 +1671,9 @@ async function openMenu(){
         return `<div class="pickrow menurow ${on?"on":""}" data-id="${esc(id)}">
           <button class="pickhit" aria-label="Show or hide ${esc(r.name)}"><span class="pickbox" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
           <span class="picktxt"><b>${esc(r.name)}</b><small>${ownPhoto(id) ? "Your photo ✓" : "No photo of yours yet"} · ${auto > 0 ? `selling ${money(auto)}` : "no price yet"}</small></span></button>
-          <label class="mnprice"><span>$</span><input inputmode="decimal" data-p="${esc(id)}" value="${num(m.price[id]) > 0 ? r2(m.price[id]) : ""}" placeholder="${auto > 0 ? Math.ceil(auto) : "0"}" aria-label="Menu price for ${esc(r.name)}"></label></div>`; }).join("");
+          <label class="mnprice"><span>$</span><input inputmode="decimal" data-p="${esc(id)}" value="${num(r.sell) > 0 ? r2(num(r.sell)) : ""}" placeholder="${auto > 0 ? Math.ceil(auto - 0.005) : "0"}" aria-label="Price for ${esc(r.name)}"></label></div>`; }).join("");
       b.querySelectorAll(".pickhit").forEach(h => h.onclick = () => { const id = h.parentElement.dataset.id; if (m.off[id]) delete m.off[id]; else m.off[id] = true; save(); h.parentElement.classList.toggle("on", !m.off[id]); redraw(); });
-      b.querySelectorAll("[data-p]").forEach(inp => inp.oninput = () => { const v = num(inp.value); if (v > 0) m.price[inp.dataset.p] = v; else delete m.price[inp.dataset.p]; save(); redraw(); });
+      b.querySelectorAll("[data-p]").forEach(inp => inp.oninput = () => { const r = db.recipes[inp.dataset.p], v = num(inp.value); if (v > 0) r.sell = v; else delete r.sell; saveDb(); redraw(); });
     };
     paintList(); warn();
     b.querySelectorAll("[data-per]").forEach(c => c.onclick = () => { m.per = +c.dataset.per; b.querySelectorAll("[data-per]").forEach(x => x.classList.toggle("on", x === c)); save(); redraw(); });
@@ -1615,14 +1742,16 @@ function formLink(){
     const r = db.recipes[id], whole = menuPrice(id, m); if (!(whole > 0)) return null;
     const base = pricing(r).price, ops = sizeOptions(r);
     // your own menu price is scaled for other sizes; otherwise each size uses its suggested price, rounded up like the menu
-    const custom = num(m.price[id]) > 0, sizePrice = op => op.base ? whole : custom ? Math.ceil(base > 0 ? whole * pricing(r, op.k).price / base : whole * op.k) : Math.ceil(pricing(r, op.k).price - 0.005);
-    const sz = ops.length ? ops.map(op => [op.label, sizePrice(op), op.base ? 1 : 0]) : whole;
+    const sz = ops.length ? ops.map(op => [op.label, op.base ? whole : cakePrice(r, op.k), op.base ? 1 : 0]) : whole;
     const sample = m.samples ? photoFor(id, "slice") : "";
-    return [id, r.name, r.nameEs || "", sz, sample && !/^data:/.test(sample) ? sample : ""];
+    const sizeWords = L => (sizeLine(r, L) || "").split(" · ")[0];   // e.g. 9" cheesecake / cheesecake de 9"
+    return [id, r.name, r.nameEs || "", sz, sample && !/^data:/.test(sample) ? sample : "", [sizeWords("en"), sizeWords("es")]];
   }).filter(Boolean);
   const data = {v: 2, s: shopSlug(), b: biz.name || "CakeCart", w: telDigits(biz.whatsapp || ""), l: rlang(), d: num(f.days), f: f.delivery ? num(biz.deliveryFee) : -1,
     a: ADDONS().map(a => [a.id, a.name, num(a.price)]), c: cakes};
-  const home = !IS_APP && location.protocol.startsWith("http") ? new URL("order.html", location.href).href : FORM_HOME;
+  // the form must open on its own, so only use this site's address when it's your GitHub site (or a local test server)
+  const ownSite = !IS_APP && /(^|\.)github\.io$|^localhost$|^127\.0\.0\.1$/.test(location.hostname);
+  const home = ownSite ? new URL("order.html", location.href).href : FORM_HOME;
   return {url: `${home}#d=${b64e(JSON.stringify(data))}`, n: cakes.length};
 }
 function openOrderForm(){
@@ -1720,11 +1849,9 @@ function backupPayload(){
 function openSettings(){
   const last = store.get("lastBackup", null);
   const nR = Object.values(db.recipes).length, nI = Object.values(db.ingredients).filter(i=>!i.madeFrom).length;
-  openSheet("Settings & backup", `
+  openSheet("Backup & settings", `
     <div class="card note2"><b>Your data lives on this phone.</b> ${nR} recipes and ${nI} ingredients. Make a backup now and then, and before switching phones.<br><span class="small" style="margin:0">${last ? `Last backup: ${new Date(last).toLocaleDateString()}` : "No backup made yet."}</span></div>
-    <button class="ghostbtn" id="b_biz" style="width:100%;margin-bottom:10px">Your business name &amp; logo for receipts${BIZ().name?`: ${esc(BIZ().name)}`:""}</button>
-    <button class="ghostbtn" id="b_pricing" style="width:100%;margin-bottom:10px">Your hourly rate, delivery fee &amp; add-ons</button>
-    <button class="ghostbtn" id="b_form" style="width:100%;margin-bottom:14px">Order form for customers (WhatsApp)</button>
+
     <button class="primary" id="b_save"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Save a backup file</button>
     <p class="small">Keep the file somewhere safe, like Google Drive or your email. To move your data to another phone, open CakeCart there and use Restore.</p>
     ${IS_APP ? `<div class="group"><h4>App updates</h4><div id="upd"><p class="small" style="margin:0">Checking…</p></div></div>` : ""}
@@ -1739,9 +1866,7 @@ function openSettings(){
     <div class="group"><h4>Start over</h4>
       <p class="small" style="margin:0 0 10px">Puts back the original recipes and prices from the spreadsheet. Your orders and business details are kept; other changes are lost unless you made a backup.</p>
       <button class="ghostbtn danger" id="b_reset">Reset to original data</button></div>`, (b, close) => {
-    b.querySelector("#b_biz").onclick = () => { close(); setTimeout(() => editBusiness(), 250); };
-    b.querySelector("#b_pricing").onclick = () => { close(); setTimeout(() => openPricingSettings(), 250); };
-    b.querySelector("#b_form").onclick = () => { close(); setTimeout(() => openOrderForm(), 250); };
+
     if (IS_APP) {
       const rs = remindSettings(), keep = () => { store.set("reminders", rs); syncReminders(); };
       b.querySelector("#rm_on").onclick = async e => { rs.on = !rs.on; e.currentTarget.classList.toggle("on", rs.on); if (rs.on && !(await Native.allowed(true))) toast("Allow notifications for CakeCart in your phone settings"); keep(); };
@@ -1813,20 +1938,25 @@ function openSettings(){
 }
 
 // ---------- navigation ----------
-let view = "cakes";
+let view = "today";
 function refreshAll(){
   cleanQty(); updateChrome();
-  if (view === "cakes") { renderNudges(); renderCats(); renderCakes(); }
+  if (view === "today") renderToday();
+  if (view === "business") renderBusiness();
+  if (view === "customers") renderCustomersView();
+  if (view === "cakes") { renderCats(); renderCakes(); }
   if (view === "list") renderList();
   if (view === "recipes") renderRecipes();
   if (view === "ingredients") renderIngredients();
   if (view === "orders") renderOrders();
   updateOrderBadge();
 }
+// Some screens live under a tab: picking cakes is part of Shopping, Ingredients part of Recipes, Customers part of Orders
+const TAB_OF = {cakes: "list", ingredients: "recipes", customers: "orders"};
 function go(v){
   view = v;
   document.querySelectorAll(".screen").forEach(s => s.classList.toggle("on", s.id === v));
-  document.querySelectorAll(".tabbar button").forEach(b => b.classList.toggle("on", b.dataset.go === v));
+  document.querySelectorAll(".tabbar button").forEach(b => b.classList.toggle("on", b.dataset.go === (TAB_OF[v] || v)));
   refreshAll(); window.scrollTo(0, 0);
 }
 document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go));
@@ -1839,7 +1969,6 @@ $("#iq").oninput = e => { iquery = e.target.value; renderIngredients(); };
 $("#newRecipe").onclick = () => editRecipeDetails(null);
 $("#newIng").onclick = () => editIngredient(null);
 $("#newOrder").onclick = () => editOrder(null);
-$("#openMenu").onclick = () => openMenu();
 $("#moneyToggle").onclick = () => { hideMoney = !hideMoney; store.set("hideMoney", hideMoney); renderOrders();
   toast(hideMoney ? "Amounts hidden" : "Amounts showing"); };
 $("#clearHave").onclick = () => {
@@ -1847,7 +1976,8 @@ $("#clearHave").onclick = () => {
   const prev = {...have}; have = {}; saveState(); renderIngredients();
   toast(`Unchecked ${n} item${n>1?"s":""}`, "Undo", () => { have = prev; saveState(); refreshAll(); });
 };
-$("#openSettings").onclick = openSettings;
+$("#newCustomer").onclick = () => openCustomer(null, renderCustomersView);
+$("#cq").oninput = e => { cquery = e.target.value; renderCustomersView(); };
 $("#clearCakes").onclick = clearCakes;
 document.addEventListener("keydown", e => { if (e.key === "Escape" && sheetStack.length) sheetStack[sheetStack.length-1].querySelector(".close").click(); });
 

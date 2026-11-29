@@ -122,6 +122,8 @@ const cakeOf = id => D.c.find(c => c[0] === id);
 const sizes = c => Array.isArray(c[3]) ? c[3] : [["", c[3], 1]];
 const baseIdx = c => Math.max(0, sizes(c).findIndex(x => x[2]));
 const cname = c => (L === "es" && c[2]) || c[1];
+// The cake's usual size in words (e.g. 9" cheesecake); other sizes show when the cake is tapped
+const sizeText = c => Array.isArray(c[5]) ? (L === "es" ? c[5][1] : c[5][0]) : "";
 const addonsOf = ids => (D.a || []).filter(a => ids.includes(a[0]));
 const unitPrice = (c, s, ids) => (+(sizes(c)[s] || sizes(c)[0])[1] || 0) + addonsOf(ids).reduce((t, a) => t + (+a[2] || 0), 0);
 const fee = () => method === "delivery" && D.f > 0 ? +D.f : 0;
@@ -152,7 +154,7 @@ function render(){
     <div class="title">${esc(T.menu)}</div>
     <div class="grid">${D.c.map(c => { const sz = sizes(c), b = sz[baseIdx(c)], n = inBag(c[0]);
       return `<button class="ck" data-id="${esc(c[0])}">${photo(c)}${n ? `<span class="inbag">${esc(T.inBag(n))}</span>` : ""}<span class="add" aria-hidden="true">+</span>
-        <span class="tx"><span class="nm">${esc(cname(c))}</span><span class="pr"><b>${esc(money(+b[1]))}</b><small>${esc(b[0] || "")}${sz.length > 1 ? ` · ${esc(T.sizes(sz.length))}` : ""}</small></span></span></button>`; }).join("")}</div>
+        <span class="tx"><span class="nm">${esc(cname(c))}</span><span class="pr"><b>${esc(money(+b[1]))}</b><small>${esc(sz.length > 1 ? T.sizes(sz.length) : (sizeText(c) || b[0] || ""))}</small></span></span></button>`; }).join("")}</div>
     ${bag.length ? `<h2>${esc(T.bag)}</h2><div class="card">${bag.map((l, i) => { const c = cakeOf(l.id), sz = sizes(c)[l.s], ads = addonsOf(l.a);
       return `<div class="line" data-i="${i}"><div class="lt"><b>${esc(cname(c))}${sz && sz[0] ? ` · ${esc(sz[0])}` : ""}</b>${ads.length ? `<small>+ ${esc(ads.map(a => a[1]).join(", "))}</small>` : ""}</div>
         <div class="mini"><button class="lm" aria-label="One less">−</button><output>${l.q}</output><button class="lp2" aria-label="One more">+</button></div><span class="lp">${esc(money(unitPrice(c, l.s, l.a) * l.q))}</span></div>`; }).join("")}</div>` : ""}

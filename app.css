@@ -464,3 +464,47 @@ textarea{font:inherit}
 .obtns .ghostbtn{padding-left:6px;padding-right:6px;font-size:13.5px;gap:6px}
 .bakeday.late h4{color:var(--berry)}
 .bpshop{margin-top:4px}
+
+/* ---- new layout ---- */
+.tabswitch{margin:0 0 14px}
+.tabswitch .chip{flex:1;min-height:42px}
+.quick{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0 6px}
+.qa{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:#fff;border:0;border-radius:18px;padding:14px 6px;min-height:84px;font:inherit;font-weight:800;font-size:13px;color:var(--wine);box-shadow:0 2px 10px rgba(42,26,32,.05);text-align:center;line-height:1.2}
+.qa svg{width:24px;height:24px;fill:none;stroke:var(--berry);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.qa:disabled{opacity:.45}
+.setup{padding:14px 14px 6px;margin:12px 0}
+.sethead{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.sethead b{font-size:16px;color:var(--wine)}
+.setrow{display:flex;align-items:center;gap:12px;width:100%;background:none;border:0;border-top:1px solid var(--line);padding:11px 2px;font:inherit;color:inherit;text-align:left}
+.setrow.done .pickbox{background:var(--green);border-color:var(--green)}
+.setrow.done .pickbox svg{opacity:1}
+.setrow.done .picktxt b{color:var(--soft);text-decoration:line-through}
+.opt{font-weight:700;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.5px}
+.bakerow{padding:8px 8px 8px 14px}
+.bakedbtn{flex:none;min-height:38px}
+.bakedbtn.on{background:var(--green);border-color:var(--green);color:#fff}
+.bprow{padding:4px 8px 4px 4px}
+.bprow.isbaked .picktxt b{color:var(--soft)}
+.duerow .owe{white-space:nowrap}
+.paidc{color:var(--green);font-weight:800}
+.muted{color:var(--muted)}
+.badge.baked{background:#E4EFE7;color:#2E6B45}
+.todaymoney{margin-top:6px}
+.todaymoney .mgrid b{font-size:18px}
+.todaymoney .eyepill{position:static}
+.linkish{background:none;border:0;padding:10px 2px 2px;font:inherit;font-weight:800;color:var(--berry);font-size:14px}
+.biztile{display:flex;align-items:center;gap:14px;width:100%;border:0;text-align:left;padding:14px 16px;margin-bottom:10px;font:inherit;color:inherit}
+.bzi{width:42px;height:42px;flex:none;border-radius:14px;background:var(--blush);display:flex;align-items:center;justify-content:center}
+.bzi svg{width:22px;height:22px;fill:none;stroke:var(--wine);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.biztile .chev{width:18px;height:18px;flex:none;fill:none;stroke:var(--muted);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.startshop{padding:28px 20px;text-align:center}
+.startshop b{display:block;font-size:18px;color:var(--wine)}
+.startshop p{color:var(--soft);margin:8px 0 16px}
+.startshop .primary{margin-bottom:10px}
+.seg3{display:flex;gap:6px;margin-bottom:14px}
+.seg3 .chip{flex:1;min-height:44px;padding-left:4px;padding-right:4px}
+.statusseg .chip.on{background:var(--green);border-color:var(--green);color:#fff}
+.statusseg .chip.on[data-st="confirmed"]{background:var(--wine);border-color:var(--wine)}
+.sellrow input{width:84px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+#custList{margin-top:2px}
