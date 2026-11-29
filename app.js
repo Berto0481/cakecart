@@ -1156,14 +1156,17 @@ function renderToday(){
         : `<p class="small" style="margin:0">No orders due this week.</p>`}</div>
     <div class="card month todaymoney"><div class="sethead"><b>Money</b><button class="eyepill" id="t_eye"></button></div>
       <div class="mgrid"><div><small>To collect this week</small><b class="${owed > 0.005 ? "warnc" : ""}">${mm(owed)}</b></div><div><small>Sales this month</small><b>${mm(sales)}</b></div><div><small>Profit this month</small><b>${mm(profit)}</b></div></div>
-      <button class="linkish" id="t_report">Open the business report</button></div>`;
+      <button class="linkish" id="t_report">Open the business report</button></div>
+    ${!showSetup && store.get("setupHidden", false) && steps.some(x => !x.done) ? `<button class="linkish showsetup" id="t_showSetup">Show the setup checklist${left ? ` (${left} left)` : ""}</button>` : ""}`;
   renderNudges(showSetup);
   $("#t_new").onclick = () => editOrder(null);
   $("#t_paste").onclick = () => pasteOrder();
   $("#t_shop").onclick = () => pickShopOrders(upAll.sort((a, b) => (a.due || "9").localeCompare(b.due || "9")));
   $("#t_plan").onclick = openBakePlan;
   $("#t_report").onclick = openReport;
-  const hs = $("#t_hideSetup"); if (hs) hs.onclick = () => { store.set("setupHidden", true); renderToday(); };
+  const hs = $("#t_hideSetup"); if (hs) hs.onclick = () => { store.set("setupHidden", true); renderToday();
+    toast("Checklist hidden", "Undo", () => { store.set("setupHidden", false); renderToday(); }); };
+  const ss = $("#t_showSetup"); if (ss) ss.onclick = () => { store.set("setupHidden", false); renderToday(); window.scrollTo({top: 0, behavior: "smooth"}); };
   el.querySelectorAll("[data-step]").forEach(b => b.onclick = () => { const x = steps.find(z => z.k === b.dataset.step); if (x) x.go(); });
   el.querySelectorAll("[data-baked]").forEach(b => b.onclick = () => setBaked(b.dataset.baked, true));
   el.querySelectorAll(".duerow").forEach(b => b.onclick = () => editOrder(b.dataset.o, null, renderToday));
