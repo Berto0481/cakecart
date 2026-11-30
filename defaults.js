@@ -2663,6 +2663,52 @@ DEFAULTS.recipes["Tiramisu"] = {
 };
 PHOTOS["Tiramisu"] = {slice:"icons/cakes/tiramisu-slice.webp", hero:"icons/cakes/tiramisu-hero.webp"};
 
+// ---- Lemon Cheesecake (added Nov 30, 2026) ----
+DEFAULTS.recipes["Lemon Cheesecake"] = {
+  name:"Lemon Cheesecake", nameEs:"Cheesecake de limón", desc:"Homemade lemon curd in the batter, whipped cream and lemon", cat:"Cheesecakes",
+  look:["#FBF3D6","#FFF9E6","#F6E08A","#C08548","#F2C230"], per:"cheesecake", size:"9\" cheesecake", pieces:12, piece:"slice", markup:3, packaging:0,
+  sections:[
+    {title:"Lemon Curd", items:[
+      {ing:"Lemon juice", amt:118, note:"½ cup (118 ml) fresh lemon juice"},
+      {ing:"Eggs (large)", amt:3, note:"3 large egg yolks (counted as 3 eggs)"},
+      {ing:"Sugar (white)", amt:50, note:"¼ cup (50 g) granulated"},
+      {ing:"Salt", amt:1.5, note:"¼ teaspoon table salt"},
+      {ing:"Butter", amt:57, note:"4 Tablespoons (57 g), unsalted, cut in 4 pieces"}
+    ]},
+    {title:"Graham Cracker Crust", items:[
+      {ing:"Graham cracker crumbs", amt:170, note:"1 ½ cups (170 g)"},
+      {ing:"Sugar (white)", amt:25, note:"2 Tablespoons granulated"},
+      {ing:"Brown sugar", amt:13, note:"1 Tablespoon light brown, packed"},
+      {ing:"Butter", amt:71, note:"5 Tablespoons (71 g), unsalted, melted"}
+    ]},
+    {title:"Cheesecake Filling", items:[
+      {ing:"Cream cheese (brick)", amt:680, note:"24 oz (680 g), full-fat, room temp"},
+      {ing:"Sugar (white)", amt:150, note:"¾ cup (150 g)"},
+      {ing:"Eggs (large)", amt:2, note:"2 large, lightly beaten"}
+    ]},
+    {title:"Whipped Cream & Lemon", items:[
+      {ing:"Heavy cream", amt:178, note:"¾ cup (178 ml), cold (half batch)"},
+      {ing:"Powdered sugar", amt:30, note:"¼ cup (30 g)"},
+      {ing:"Vanilla extract", amt:2.5, note:"½ teaspoon"},
+      {ing:"Lemon juice", amt:35, note:"1 lemon, thinly sliced, for decorating (counted as about 35 ml juice)"}
+    ]}
+  ],
+  steps:[
+    {t:"Curd: in a small stainless steel saucepan (not aluminum or copper), whisk the lemon juice, egg yolks, sugar and salt. Add the butter and set it on medium-low."},
+    {t:"Whisk constantly until the butter melts and the curd is slightly thicker and more opaque; it may just start to bubble under the surface. Take it off the heat."},
+    {t:"Strain through a fine sieve into a heatproof bowl. Press wax paper onto the surface and cool completely (about 30 min in the fridge).", min:30},
+    {t:"Meanwhile, heat the oven to 325°F (160°C). Crust: mix the graham crumbs with both sugars, toss with the melted butter, and press over the bottom and at least two-thirds up the sides of a 9\" springform pan (higher is better; it helps prevent cracks)."},
+    {t:"Batter: beat the cream cheese and sugar until smooth (don't overbeat). Scrape the bowl."},
+    {t:"On low, slowly drizzle in the cooled curd, then the eggs one at a time, mixing just until each is combined. Scrape the bowl, stir smooth and pour into the crust."},
+    {t:"Bake on the center rack, no water bath, until the edges are set and the center is almost set with a slight jiggle (40–45 min).", min:40},
+    {t:"Cool at room temperature, 30–60 minutes.", min:45},
+    {t:"Chill at least 5–6 hours. Keep the ring on until serving.", min:330},
+    {t:"Whipped cream: beat the cold cream, powdered sugar and vanilla to stiff peaks. Pipe swirls around the edge with a star tip and tuck a thin lemon slice into each. Keeps 5 days in the fridge, covered."}
+  ],
+  source:"https://sugarspunrun.com/lemon-cheesecake/"
+};
+PHOTOS["Lemon Cheesecake"] = {slice:"icons/cakes/lemon-slice.webp", hero:"icons/cakes/lemon-hero.webp"};
+
 // ---- Water for toppings and sauces (added Nov 28, 2026; it was in the steps but missing from the lists) ----
 DEFAULTS.ingredients["Water"] = {name:"Water", unit:"ml", aisle:"Baking aisle", pantry:true, pkg:{size:1000, price:0, label:"Tap water", note:"Free", shown:"ml"}};
 const WATER_FIX = [
