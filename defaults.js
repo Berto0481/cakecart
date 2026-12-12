@@ -2709,6 +2709,38 @@ DEFAULTS.recipes["Lemon Cheesecake"] = {
 };
 PHOTOS["Lemon Cheesecake"] = {slice:"icons/cakes/lemon-slice.webp", hero:"icons/cakes/lemon-hero.webp"};
 
+// ---- Chocolate Chip Cookies (added Dec 12, 2026) ----
+DEFAULTS.ingredients["Baking powder"] = {name:"Baking powder", unit:"g", aisle:"Baking aisle", pantry:true};
+DEFAULTS.recipes["Chocolate Chip Cookies"] = {
+  name:"Chocolate Chip Cookies", nameEs:"Galletas de chispas de chocolate", desc:"Soft, chewy and loaded with melty chocolate chips", cat:"Cookies",
+  look:["#F6E9D6","#FBF4E8","#D9A55B","#4A2C1D"], per:"batch", size:"3 dozen", pieces:36, piece:"cookie", markup:3, packaging:0, lead:0,
+  sections:[{title:"Ingredients", items:[
+    {ing:"Butter", amt:227, note:"1 cup (227 g) salted, softened (unsalted works too, same salt)"},
+    {ing:"Sugar (white)", amt:200, note:"1 cup (200 g) granulated"},
+    {ing:"Brown sugar", amt:213, note:"1 cup (213 g) light brown, packed"},
+    {ing:"Vanilla extract", amt:10, note:"2 teaspoons"},
+    {ing:"Eggs (large)", amt:2, note:"2 large"},
+    {ing:"Flour (all-purpose)", amt:405, note:"3 cups (about 405 g)"},
+    {ing:"Baking soda", amt:6, note:"1 teaspoon"},
+    {ing:"Baking powder", amt:2, note:"½ teaspoon"},
+    {ing:"Salt", amt:3, note:"½ teaspoon table salt (or 1 tsp fine sea salt)"},
+    {ing:"Chocolate chips (semisweet)", amt:340, note:"2 cups (12 oz)"}
+  ]}],
+  steps:[
+    {t:"Heat the oven to 375°F (190°C), or 350°F with convection. Line 3 baking sheets with parchment."},
+    {t:"Whisk the flour, baking soda, baking powder and salt in a bowl. Set aside."},
+    {t:"Cream the softened butter with both sugars on medium-high, about 1 minute."},
+    {t:"Beat in the eggs and vanilla on medium-high until light and fluffy, about 1 minute more."},
+    {t:"Mix in the dry ingredients on medium just until combined, then stir in the chocolate chips."},
+    {t:"Scoop 2-Tablespoon balls (about 40–45 g each) and space them out on the sheets. No chilling needed."},
+    {t:"Bake until the edges are just starting to brown; they'll look underdone in the middle (8–10 min).", min:9},
+    {t:"Let them rest on the pan 5 minutes, then move to a rack.", min:5},
+    {t:"Keeps up to 5 days airtight at room temperature. Dough balls freeze up to 2 months: bake from frozen at 350°F, starting in a cold oven, about 15 minutes."}
+  ],
+  source:"https://joyfoodsunshine.com/the-most-amazing-chocolate-chip-cookies/"
+};
+PHOTOS["Chocolate Chip Cookies"] = {slice:"icons/cakes/chocolate-chip-cookie-slice.webp", hero:"icons/cakes/chocolate-chip-cookie-hero.webp"};
+
 // ---- Water for toppings and sauces (added Nov 28, 2026; it was in the steps but missing from the lists) ----
 DEFAULTS.ingredients["Water"] = {name:"Water", unit:"ml", aisle:"Baking aisle", pantry:true, pkg:{size:1000, price:0, label:"Tap water", note:"Free", shown:"ml"}};
 const WATER_FIX = [
